@@ -16,6 +16,7 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSCameraUsageDescription</key><string>AuthBar, hesap eklerken QR kodu okumak için kamerayı kullanır. Görüntü kaydedilmez.</string>
 </dict></plist>
 PLIST
 codesign --force -s - $APP

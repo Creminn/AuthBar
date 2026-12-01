@@ -1,6 +1,7 @@
 import Foundation
 import CoreImage
 import AppKit
+import Vision
 
 enum Importer {
     /// Parses one or more otpauth:// or otpauth-migration:// URIs (one per line).
@@ -27,6 +28,8 @@ enum Importer {
         a.algorithm = OTPAlgorithm(rawValue: (q["algorithm"] ?? "sha1").lowercased()) ?? .sha1
         a.digits = Int(q["digits"] ?? "") ?? 6
         a.period = Int(q["period"] ?? "") ?? 30
+        // Out-of-range values would crash code generation, on every launch once saved.
+        guard (6...8).contains(a.digits), (1...3600).contains(a.period) else { return nil }
         return a
     }
 
@@ -74,6 +77,14 @@ enum Importer {
                                    options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else { return [] }
         return det.features(in: ci).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
     }
+
+    /// Same as above for a live camera frame; Vision copes better with blur and angles.
+    static func qrStrings(in frame: CVPixelBuffer) -> [String] {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        try? VNImageRequestHandler(cvPixelBuffer: frame).perform([request])
+        return (request.results ?? []).compactMap(\.payloadStringValue)
+    }
 }
 
 private enum Proto {
@@ -98,10 +109,10 @@ private enum Proto {
             switch key & 7 {
             case 0: guard let v = varint() else { return out }; out.append(Field(number: num, value: .varint(v)))
             case 2:
-                guard let len = varint(), i + Int(len) <= b.count else { return out }
+                guard let len = varint(), len <= UInt64(b.count - i) else { return out }
                 out.append(Field(number: num, value: .bytes(Array(b[i..<i + Int(len)])))); i += Int(len)
-            case 1: i += 8
-            case 5: i += 4
+            case 1: guard b.count - i >= 8 else { return out }; i += 8
+            case 5: guard b.count - i >= 4 else { return out }; i += 4
             default: return out
             }
         }

@@ -6,6 +6,10 @@ final class AccountStore: ObservableObject {
     @Published private(set) var accounts: [Account] = []
     @Published var now = Date()
     @AppStorage("pinnedID") var pinnedID: String = ""
+    /// Kept out of the Keychain payload so its format (and existing accounts) stay untouched.
+    @Published private(set) var favoriteIDs = Set(UserDefaults.standard.stringArray(forKey: "favoriteIDs") ?? []) {
+        didSet { UserDefaults.standard.set(favoriteIDs.sorted(), forKey: "favoriteIDs") }
+    }
 
     private var timer: Timer?
     private let service = "local.authbar.accounts"
@@ -17,6 +21,19 @@ final class AccountStore: ObservableObject {
     }
 
     var pinned: Account? { accounts.first { $0.id.uuidString == pinnedID } }
+
+    /// Favorites first; the original order is kept within each group.
+    var sortedAccounts: [Account] { Self.favoritesFirst(accounts, favoriteIDs) }
+
+    static func favoritesFirst(_ accounts: [Account], _ ids: Set<String>) -> [Account] {
+        accounts.filter { ids.contains($0.id.uuidString) } + accounts.filter { !ids.contains($0.id.uuidString) }
+    }
+
+    func isFavorite(_ a: Account) -> Bool { favoriteIDs.contains(a.id.uuidString) }
+
+    func toggleFavorite(_ a: Account) {
+        if favoriteIDs.remove(a.id.uuidString) == nil { favoriteIDs.insert(a.id.uuidString) }
+    }
 
     /// Returns how many new accounts were added.
     @discardableResult
@@ -30,6 +47,7 @@ final class AccountStore: ObservableObject {
     func delete(_ a: Account) {
         accounts.removeAll { $0.id == a.id }
         if pinnedID == a.id.uuidString { pinnedID = "" }
+        favoriteIDs.remove(a.id.uuidString)
         save()
     }
 

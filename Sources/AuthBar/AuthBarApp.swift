@@ -76,7 +76,7 @@ struct MenuContent: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     private var filtered: [Account] {
-        search.isEmpty ? store.accounts : store.accounts.filter {
+        search.isEmpty ? store.sortedAccounts : store.sortedAccounts.filter {
             $0.title.localizedCaseInsensitiveContains(search) || $0.name.localizedCaseInsensitiveContains(search)
         }
     }
@@ -135,6 +135,17 @@ struct MenuContent: View {
                     .foregroundStyle(copiedID == a.id ? .green : (left <= 5 ? .red : .primary))
             }
             Spacer()
+            Button {
+                withAnimation { store.toggleFavorite(a) }
+            } label: {
+                Image(systemName: store.isFavorite(a) ? "star.fill" : "star")
+                    .foregroundStyle(store.isFavorite(a) ? Color.yellow : Color.secondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(favoriteLabel(a))
+            .accessibilityLabel(favoriteLabel(a))
             ZStack {
                 Circle().stroke(.quaternary, lineWidth: 3)
                 Circle().trim(from: 0, to: CGFloat(left) / CGFloat(a.period))
@@ -153,12 +164,17 @@ struct MenuContent: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if copiedID == a.id { copiedID = nil } }
         }
         .contextMenu {
+            Button(favoriteLabel(a)) { withAnimation { store.toggleFavorite(a) } }
             Button(store.pinnedID == a.id.uuidString ? "Bardan kaldır" : "Menü barında göster") {
                 store.pinnedID = store.pinnedID == a.id.uuidString ? "" : a.id.uuidString
             }
             Divider()
             Button("Sil", role: .destructive) { store.delete(a) }
         }
+    }
+
+    private func favoriteLabel(_ a: Account) -> String {
+        store.isFavorite(a) ? "Favorilerden çıkar" : "Favorilere ekle (üste sabitle)"
     }
 }
 
@@ -169,12 +185,17 @@ struct ImportView: View {
     @State private var name = ""
     @State private var secret = ""
     @State private var message = ""
+    @State private var showCamera = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Google Authenticator'dan aktar").font(.headline)
-            Text("Telefonda: Google Authenticator → ☰ → Hesapları aktar → Dışa aktar. Çıkan QR'ın fotoğrafını Mac'e at (AirDrop vb.) ve seç, panoya kopyala ya da Mac ekranında görünüyorsa \"Ekrandan seç\" ile alanı işaretle.")
+            Text("Telefonda: Google Authenticator → ☰ → Hesapları aktar → Dışa aktar. Çıkan QR'ı Mac'in kamerasına göster. Ya da fotoğrafını Mac'e at (AirDrop vb.) ve seç, panoya kopyala ya da Mac ekranında görünüyorsa \"Ekrandan seç\" ile alanı işaretle.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button { message = ""; showCamera = true } label: {
+                Label("Kamerayla tara", systemImage: "camera")
+            }
+            .buttonStyle(.borderedProminent)
             HStack {
                 Button("QR görseli seç…", action: pickImage)
                 Button("Panodaki görsel", action: fromClipboard)
@@ -208,6 +229,9 @@ struct ImportView: View {
         }
         .padding(20)
         .frame(width: 440)
+        .sheet(isPresented: $showCamera) {
+            CameraScanView(message: message) { report($0.flatMap(Importer.parse)) }
+        }
     }
 
     private func report(_ found: [Account]) {

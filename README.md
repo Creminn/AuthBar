@@ -22,13 +22,14 @@ open ~/Applications/AuthBar.app
 
 1. Telefonda Google Authenticator → ☰ → **Hesapları aktar** → **Dışa aktar**.
 2. Menü barındaki kalkan ikonu → **Hesap ekle…**
-3. QR'ı okut: görsel dosyası seç, panodaki görseli kullan ya da **Ekrandan seç** ile ekrandaki QR'ı işaretle.
+3. QR'ı okut: **Kamerayla tara** ile telefonu Mac'in kamerasına göster (ilk seferde kamera izni istenir), görsel dosyası seç, panodaki görseli kullan ya da **Ekrandan seç** ile ekrandaki QR'ı işaretle.
 
-Çok hesap varsa Google Authenticator birden fazla QR üretir; hepsini sırayla (veya birden çok görsel seçerek) aktar.
+Çok hesap varsa Google Authenticator birden fazla QR üretir; hepsini sırayla (veya birden çok görsel seçerek) aktar. Kamera, **Bitti**'ye basana kadar taramaya devam eder.
 
 ## Kullanım
 
 - Koda tıkla → panoya kopyalanır.
+- Yıldıza tıkla (veya sağ tık → **Favorilere ekle**) → hesap listenin en üstüne sabitlenir.
 - Sağ tık → **Menü barında göster**: o hesabın kodu sürekli barda görünür.
 - **Girişte aç**: Mac açılınca otomatik başlar.
 
