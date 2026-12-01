@@ -29,7 +29,8 @@ open ~/Applications/AuthBar.app
 ## Kullanım
 
 - Koda tıkla → panoya kopyalanır.
-- Yıldıza tıkla (veya sağ tık → **Favorilere ekle**) → hesap listenin en üstüne sabitlenir.
+- Yıldıza tıkla (veya sağ tık → **Favorilere ekle**) → hesap listenin en üstüne sabitlenir ve neon mavi ile vurgulanır.
+- Soldaki tutamacı sürükle (veya sağ tık → **Yukarı / Aşağı / En üste / En alta taşı**) → favoriler ve diğerleri kendi içinde sıralanır. Arama sırasında sıralama kapalıdır.
 - Sağ tık → **Menü barında göster**: o hesabın kodu sürekli barda görünür.
 - **Girişte aç**: Mac açılınca otomatik başlar.
 

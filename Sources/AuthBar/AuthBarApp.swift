@@ -69,19 +69,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+private extension Color {
+    static let neonBlue = Color(red: 0.0, green: 0.64, blue: 1.0)
+}
+
 struct MenuContent: View {
     @EnvironmentObject var store: AccountStore
     @State private var search = ""
     @State private var copiedID: UUID?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
-    private var filtered: [Account] {
-        search.isEmpty ? store.sortedAccounts : store.sortedAccounts.filter {
+    @State private var rowFrames: [UUID: CGRect] = [:]
+    @GestureState private var draggingID: UUID?
+
+    private func filtered(favorite: Bool) -> [Account] {
+        let all = store.accounts(favorite: favorite)
+        return search.isEmpty ? all : all.filter {
             $0.title.localizedCaseInsensitiveContains(search) || $0.name.localizedCaseInsensitiveContains(search)
         }
     }
 
     var body: some View {
+        let favorites = filtered(favorite: true), others = filtered(favorite: false)
+        let showHeaders = !favorites.isEmpty && !others.isEmpty
         VStack(spacing: 0) {
             if store.accounts.count > 5 {
                 TextField("Ara", text: $search).textFieldStyle(.roundedBorder).padding(10)
@@ -93,10 +103,14 @@ struct MenuContent: View {
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(filtered) { a in row(a); Divider() }
+                        if showHeaders { header("Favoriler") }
+                        ForEach(favorites) { a in row(a); Divider() }
+                        if showHeaders { header("Diğerleri") }
+                        ForEach(others) { a in row(a); Divider() }
                     }
+                    .coordinateSpace(.named("accounts"))
                 }
-                .frame(height: min(CGFloat(filtered.count) * 78, 420))
+                .frame(height: min(CGFloat(favorites.count + others.count) * 78 + (showHeaders ? 48 : 0), 420))
             }
             Divider()
             HStack {
@@ -116,10 +130,60 @@ struct MenuContent: View {
         .frame(width: 320)
     }
 
+    private func header(_ title: String) -> some View {
+        Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .frame(height: 24)
+    }
+
+    /// Hidden while searching or when the group has nothing to reorder.
+    private func canReorder(_ group: [Account]) -> Bool { search.isEmpty && group.count > 1 }
+
+    private func dragHandle(_ a: Account) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.caption).foregroundStyle(.secondary)
+            .frame(width: 16, height: 40)
+            .contentShape(Rectangle())
+            .help("Sıralamak için sürükle")
+            .accessibilityHidden(true) // the context menu offers the same moves
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .named("accounts"))
+                    .updating($draggingID) { _, id, _ in id = a.id }
+                    .onChanged { drag(a, toY: $0.location.y) }
+            )
+    }
+
+    /// Moves `a` past every neighbor in its group whose midpoint the pointer has crossed.
+    private func drag(_ a: Account, toY y: CGFloat) {
+        let group = store.group(of: a)
+        guard let from = group.firstIndex(where: { $0.id == a.id }) else { return }
+        var to = from
+        while to + 1 < group.count, let f = rowFrames[group[to + 1].id], y > f.midY { to += 1 }
+        if to == from {
+            while to > 0, let f = rowFrames[group[to - 1].id], y < f.midY { to -= 1 }
+        }
+        if to != from { withAnimation(.snappy(duration: 0.2)) { store.move(a, to: to) } }
+    }
+
+    @ViewBuilder
+    private func moveButtons(_ a: Account, in group: [Account]) -> some View {
+        if canReorder(group), let i = group.firstIndex(where: { $0.id == a.id }) {
+            let last = group.count - 1
+            Divider()
+            Button("Yukarı taşı") { withAnimation { store.move(a, to: i - 1) } }.disabled(i == 0)
+            Button("Aşağı taşı") { withAnimation { store.move(a, to: i + 1) } }.disabled(i == last)
+            Button("En üste taşı") { withAnimation { store.move(a, to: 0) } }.disabled(i == 0)
+            Button("En alta taşı") { withAnimation { store.move(a, to: last) } }.disabled(i == last)
+        }
+    }
+
     private func row(_ a: Account) -> some View {
         let code = TOTP.code(for: a, at: store.now)
         let left = TOTP.remaining(a, at: store.now)
+        let group = store.group(of: a)
         return HStack {
+            if canReorder(group) { dragHandle(a) }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(a.title).font(.headline).lineLimit(1)
@@ -139,7 +203,7 @@ struct MenuContent: View {
                 withAnimation { store.toggleFavorite(a) }
             } label: {
                 Image(systemName: store.isFavorite(a) ? "star.fill" : "star")
-                    .foregroundStyle(store.isFavorite(a) ? Color.yellow : Color.secondary)
+                    .foregroundStyle(store.isFavorite(a) ? Color.neonBlue : Color.secondary)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
             }
@@ -156,6 +220,11 @@ struct MenuContent: View {
             .frame(width: 26, height: 26)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(rowTint(a))
+        .overlay(alignment: .leading) {
+            if store.isFavorite(a) { Color.neonBlue.frame(width: 3) }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("accounts")) } action: { rowFrames[a.id] = $0 }
         .contentShape(Rectangle())
         .onTapGesture {
             NSPasteboard.general.clearContents()
@@ -168,9 +237,15 @@ struct MenuContent: View {
             Button(store.pinnedID == a.id.uuidString ? "Bardan kaldır" : "Menü barında göster") {
                 store.pinnedID = store.pinnedID == a.id.uuidString ? "" : a.id.uuidString
             }
+            moveButtons(a, in: group)
             Divider()
             Button("Sil", role: .destructive) { store.delete(a) }
         }
+    }
+
+    private func rowTint(_ a: Account) -> Color {
+        if store.isFavorite(a) { return .neonBlue.opacity(draggingID == a.id ? 0.28 : 0.10) }
+        return draggingID == a.id ? .primary.opacity(0.10) : .clear
     }
 
     private func favoriteLabel(_ a: Account) -> String {
