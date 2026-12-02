@@ -4,6 +4,9 @@ import SwiftUI
 
 final class AccountStore: ObservableObject {
     @Published private(set) var accounts: [Account] = []
+    /// Set when saved accounts couldn't be read; adding and deleting are blocked until `reload()` works.
+    @Published private(set) var loadError: String?
+    @Published private(set) var saveError: String?
     @Published var now = Date()
     @AppStorage("pinnedID") var pinnedID: String = ""
     /// Kept out of the Keychain payload so its format (and existing accounts) stay untouched.
@@ -17,10 +20,12 @@ final class AccountStore: ObservableObject {
     }
 
     private var timer: Timer?
-    private let service = "local.authbar.accounts"
+    private let storage: AccountStorage
+    private var itemExists = false
 
-    init() {
-        accounts = load()
+    init(storage: AccountStorage = KeychainStorage()) {
+        self.storage = storage
+        reload()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.now = Date() }
         RunLoop.main.add(timer!, forMode: .common)
     }
@@ -69,47 +74,100 @@ final class AccountStore: ObservableObject {
         if favoriteIDs.remove(a.id.uuidString) == nil { favoriteIDs.insert(a.id.uuidString) }
     }
 
-    /// Returns how many new accounts were added.
-    @discardableResult
-    func add(_ new: [Account]) -> Int {
+    /// Returns how many new accounts were added, or nil if they couldn't be saved.
+    func add(_ new: [Account]) -> Int? {
         let fresh = new.filter { n in !accounts.contains { $0.secret == n.secret && $0.name == n.name } }
-        accounts += fresh
-        save()
-        return fresh.count
+        if fresh.isEmpty && loadError == nil { return 0 }
+        return save(accounts + fresh) ? fresh.count : nil
     }
 
     func delete(_ a: Account) {
-        accounts.removeAll { $0.id == a.id }
+        guard save(accounts.filter { $0.id != a.id }) else { return }
         if pinnedID == a.id.uuidString { pinnedID = "" }
         favoriteIDs.remove(a.id.uuidString)
         order.removeAll { $0 == a.id.uuidString }
-        save()
     }
 
-    // MARK: Keychain
+    // MARK: Persistence
 
+    /// Reads the saved accounts. Anything other than a successful read, or confirmation that
+    /// nothing is saved, sets `loadError`, which blocks saving so existing data can't be overwritten.
+    func reload() {
+        let (status, data) = storage.read()
+        switch status {
+        case errSecSuccess:
+            guard let data, let decoded = try? JSONDecoder().decode([Account].self, from: data) else {
+                loadError = "Kayıtlı hesap verisi okunamadı (biçim tanınmadı)."
+                return
+            }
+            accounts = decoded
+            itemExists = true
+        case errSecItemNotFound:
+            accounts = []
+            itemExists = false
+        default:
+            loadError = "Anahtar Zinciri okunamadı: \(Self.describe(status))"
+            return
+        }
+        loadError = nil
+        saveError = nil
+    }
+
+    /// Writes first and only updates `accounts` once the write succeeds.
+    private func save(_ new: [Account]) -> Bool {
+        guard loadError == nil else { return false }
+        guard let data = try? JSONEncoder().encode(new) else {
+            saveError = "Hesaplar kaydedilemedi."
+            return false
+        }
+        // If nothing was saved at load time, only ever create: adding fails on an existing item
+        // instead of replacing it.
+        let status = itemExists ? storage.update(data) : storage.add(data)
+        guard status == errSecSuccess else {
+            saveError = "Değişiklik kaydedilemedi: \(Self.describe(status))"
+            return false
+        }
+        itemExists = true
+        accounts = new
+        saveError = nil
+        return true
+    }
+
+    private static func describe(_ status: OSStatus) -> String {
+        "\(SecCopyErrorMessageString(status, nil) as String? ?? "Bilinmeyen hata") (\(status))"
+    }
+}
+
+protocol AccountStorage {
+    func read() -> (OSStatus, Data?)
+    /// Must fail, not overwrite, if an item already exists.
+    func add(_ data: Data) -> OSStatus
+    func update(_ data: Data) -> OSStatus
+}
+
+struct KeychainStorage: AccountStorage {
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
+         kSecAttrService as String: "local.authbar.accounts",
          kSecAttrAccount as String: "all"]
     }
 
-    private func load() -> [Account] {
+    func read() -> (OSStatus, Data?) {
         var q = query
         q[kSecReturnData as String] = true
         var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return [] }
-        return (try? JSONDecoder().decode([Account].self, from: data)) ?? []
+        let status = SecItemCopyMatching(q as CFDictionary, &out)
+        return (status, out as? Data)
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(accounts) else { return }
-        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var q = query
-            q[kSecValueData as String] = data
-            q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
-            SecItemAdd(q as CFDictionary, nil)
-        }
+    func add(_ data: Data) -> OSStatus {
+        var q = query
+        q[kSecValueData as String] = data
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        return SecItemAdd(q as CFDictionary, nil)
+    }
+
+    func update(_ data: Data) -> OSStatus {
+        SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
     }
 }

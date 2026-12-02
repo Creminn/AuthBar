@@ -97,7 +97,17 @@ struct MenuContent: View {
                 TextField("Ara", text: $search).textFieldStyle(.roundedBorder).padding(10)
                 Divider()
             }
-            if store.accounts.isEmpty {
+            if let error = store.loadError {
+                VStack(spacing: 10) {
+                    Image(systemName: "lock.trianglebadge.exclamationmark").font(.title).foregroundStyle(.orange)
+                    Text("Hesaplar açılamadı").font(.headline)
+                    Text("\(error)\n\nMevcut hesapların üzerine yazılmaması için ekleme ve silme kapatıldı. Anahtar Zinciri izni istenirse \"Her Zaman İzin Ver\"i seç.")
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Tekrar dene") { store.reload() }
+                }
+                .padding(20)
+            } else if store.accounts.isEmpty {
                 Text("Henüz hesap yok.\nGoogle Authenticator → Hesapları aktar ile QR'ı içe aktar.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(20)
             } else {
@@ -112,11 +122,16 @@ struct MenuContent: View {
                 }
                 .frame(height: min(CGFloat(favorites.count + others.count) * 78 + (showHeaders ? 48 : 0), 420))
             }
+            if let error = store.saveError {
+                Text(error).font(.caption).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true).padding(10)
+            }
             Divider()
             HStack {
                 Button("Hesap ekle…") {
                     AppDelegate.shared.showImport()
                 }
+                .disabled(store.loadError != nil)
                 Spacer()
                 Toggle("Girişte aç", isOn: $launchAtLogin)
                     .toggleStyle(.checkbox)
@@ -311,7 +326,10 @@ struct ImportView: View {
 
     private func report(_ found: [Account]) {
         if found.isEmpty { message = "Geçerli bir TOTP hesabı bulunamadı."; return }
-        let added = store.add(found)
+        guard let added = store.add(found) else {
+            message = store.loadError ?? store.saveError ?? "Hesaplar kaydedilemedi."
+            return
+        }
         message = "\(found.count) hesap bulundu, \(added) yeni hesap eklendi."
     }
 

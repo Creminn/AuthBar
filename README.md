@@ -18,6 +18,17 @@ cp -R build/AuthBar.app ~/Applications/
 open ~/Applications/AuthBar.app
 ```
 
+### Güncellemelerde tekrarlanan izin istekleri
+
+Varsayılan (ad-hoc) imza her derlemede değiştiği için macOS güncellemeden sonra Anahtar Zinciri iznini yeniden isteyebilir. Apple Developer sertifikan varsa her derlemede aynısını kullan:
+
+```sh
+security find-identity -v -p codesigning   # sertifikaları listele
+AUTHBAR_SIGN_IDENTITY="<sertifika adı veya SHA-1>" ./build.sh
+```
+
+Yeni imzaya geçtikten sonra ilk açılışta bir kez daha izin istenebilir; **Her Zaman İzin Ver**'i seç. Anahtar Zinciri okunamazsa AuthBar mevcut hesapları korumak için ekleme ve silmeyi kapatır.
+
 ## Hesapları aktarma
 
 1. Telefonda Google Authenticator → ☰ → **Hesapları aktar** → **Dışa aktar**.

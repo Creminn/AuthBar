@@ -19,5 +19,7 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>NSCameraUsageDescription</key><string>AuthBar, hesap eklerken QR kodu okumak için kamerayı kullanır. Görüntü kaydedilmez.</string>
 </dict></plist>
 PLIST
-codesign --force -s - $APP
+# Ad-hoc by default. A certificate from an Apple developer team keeps the app's identity stable
+# across builds, so macOS doesn't ask for Keychain and camera access again after each one.
+codesign --force --timestamp=none -s "${AUTHBAR_SIGN_IDENTITY:--}" $APP
 echo "Built $APP"
