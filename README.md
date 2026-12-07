@@ -54,11 +54,12 @@ Bir sitede ya da uygulamada doğrulama kodu alanına odaklandığında AuthBar, 
 
 **Açmak için:** menüdeki **Otomatik doldur** kutusunu işaretle. macOS **Erişilebilirlik** izni ister (Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik). Özellik varsayılan olarak kapalıdır.
 
-- **İlk kullanım:** Bir sitede ilk kez **Hesap seç** ile hesabı listeden seçersin; seçim o site (tam alan adı) için hatırlanır ve sonraki girişlerde hesap koduyla birlikte doğrudan önerilir. Listede, adı siteyle birebir eşleşen hesap (ör. `github.com` → GitHub) "ilk kullanım" etiketiyle en üstte durur. AuthBar bir hesabı yalnızca daha önce kullandığın sitede kendiliğinden önerir: her zamanki öneri yerine **Hesap seç** görüyorsan adres çubuğundaki alan adını kontrol et — benzer adlı sahte bir sitede olabilirsin.
+- **İlk kullanım:** Bir sitede ilk kez **Hesap seç** ile hesabı listeden seçersin; seçim o site (tam alan adı) için hatırlanır ve sonraki girişlerde hesap koduyla birlikte doğrudan önerilir. Listede, adı siteyle birebir eşleşen hesap (ör. `github.com` → GitHub) "ilk kullanım" etiketiyle en üstte durur; ama bir hesap yalnızca o sitede daha önce kullanıldıysa seçili gelir. Diğer durumda ok tuşlarıyla, arayarak ya da tıklayarak kendin seçersin. AuthBar bir hesabı yalnızca daha önce kullandığın sitede kendiliğinden önerir: her zamanki öneri yerine **Hesap seç** görüyorsan adres çubuğundaki alan adını kontrol et — benzer adlı sahte bir sitede olabilirsin.
+- **Başka hesap:** Aynı sitede birden fazla hesabın varsa önerinin altındaki **Başka hesap…** ile listeyi açıp diğerini seçebilirsin. Yanlış eşleşen bir hesabı listede **Unut** ile o siteden ayırırsın.
 - **⌃⌥A:** Öneri görünüyorsa ve hesap o sitede daha önce kullanıldıysa kodu yazar. Diğer her durumda hesap listesini açar; böylece algılanmayan alanlarda ve terminalde de kullanabilirsin (Enter seçer, Esc kapatır).
 - **Kod hiçbir zaman kendiliğinden yazılmaz;** her zaman bir tıklama ya da kısayol gerekir. Öneri belirdikten ya da yer değiştirdikten sonraki ilk yarım saniyede tıklamalar yok sayılır. Hesap listesinden seçtikten sonra odak başka bir uygulamaya ya da siteye geçtiyse hiçbir şey yazılmaz (uyarı sesi duyulur).
-- Sayfanın adresi belirlenemezse (ör. adresi olmayan iç çerçeveler) öneride **Site belirlenemedi** yazar: yalnızca hesap listesi sunulur ve seçim hatırlanmaz.
-- Chrome, Arc, Brave, Edge, Vivaldi ve Opera sayfa içeriğini ancak istendiğinde erişilebilirlik API'sine açar. AuthBar özellik açıkken bunu ister, kapatınca geri alır. Bu, tarayıcının biraz daha fazla kaynak kullanmasına yol açabilir.
+- Site yalnızca `https` sayfalarında tanınır. Adres belirlenemezse ya da sayfa `https` değilse (`http://` sayfalar, yerel dosyalar, adresi olmayan iç çerçeveler) öneride **Site belirlenemedi** yazar: yalnızca hesap listesi sunulur ve seçim hatırlanmaz. Tarayıcının kendisi (adres çubuğu vb.) de site sayılmaz. Standart dışı bir port (ör. `https://site:8443`) ayrı bir sitedir.
+- Chrome, Arc, Brave, Edge, Vivaldi ve Opera sayfa içeriğini ancak istendiğinde erişilebilirlik API'sine açar. AuthBar özellik açıkken bunu ister; özelliği kapatınca ya da AuthBar'dan çıkınca geri alır. Bu, tarayıcının biraz daha fazla kaynak kullanmasına yol açabilir.
 
 **Ne okunur:** yalnızca odaktaki alanın tanımlayıcı bilgileri (türü, `id`/`class`, yer tutucu, etiket) ile sayfanın adresi ve başlığı. Alana yazdıkların okunmaz; hiçbir şey kaydedilmez ya da ağa gönderilmez. Saklanan tek şey "hangi sitede hangi hesap kullanıldı" eşleşmesidir (UserDefaults; gizli anahtar içermez).
 
@@ -73,11 +74,14 @@ swift test                         # algılama ve eşleştirme testleri
 swift build && .build/debug/AuthBar --probe 30   # odaktaki alanın bilgilerini ve algılama sonucunu yazdırır
 ```
 
-`--probe`, onu başlatan uygulamanın (ör. Terminal) Erişilebilirlik iznini kullanır; hesap bilgisi yazdırmaz ve hiçbir şey yazmaz. `Tests/Manual/otp-fields.html` farklı alan türlerini içeren bir deneme sayfasıdır (`?cycle=1` odağı alanlar arasında dolaştırır).
+`--probe` yalnızca hata ayıklama derlemesinde vardır (`build.sh` ile üretilen uygulamada yoktur); onu başlatan uygulamanın (ör. Terminal) Erişilebilirlik iznini kullanır, hesap bilgisi yazdırmaz ve hiçbir şey yazmaz. `Tests/Manual/otp-fields.html` farklı alan türlerini içeren bir deneme sayfasıdır (`?cycle=1` odağı alanlar arasında dolaştırır).
 
 ## Güvenlik notu
 
-Dışa aktarma QR kodu tüm 2FA anahtarlarını içerir. QR'ın ekran görüntüsünü/fotoğrafını aktardıktan sonra sil.
+- Dışa aktarma QR kodu tüm 2FA anahtarlarını içerir. QR'ın ekran görüntüsünü/fotoğrafını aktardıktan sonra sil.
+- AuthBar ağ bağlantısı kurmaz. Anahtarlar yalnızca macOS Anahtar Zinciri'nde durur; başka bir uygulama onları ancak sen parolanla izin verirsen okuyabilir.
+- **Yalnızca bu depodan kendi derlediğin kopyayı kullan.** Hazır derlenmiş bir `AuthBar.app` dağıtılmıyor. Başkasının derlediği kopya aynı ada ve görünüme sahip olur, ama içinde ne olduğunu bilemezsin: kaynağını bilmediğin bir kopyaya Anahtar Zinciri ya da Erişilebilirlik izni verme.
+- `build.sh` uygulamayı "hardened runtime" ile imzalar; böylece başka programlar AuthBar'ın içine kod yükleyip onun izinlerini kullanamaz. Bu korumadan önce derlenmiş eski bir kopyan varsa yeniden derleyip onunla değiştir.
 
 ## Lisans
 

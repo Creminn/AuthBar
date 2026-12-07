@@ -263,6 +263,34 @@ Found by the security reviews during implementation, all tightening the anti-goa
 - **After the account list, the code is typed only where the list was opened.** For a
   detected field that is the same field; for anything else, the same app and the same
   site. If focus went elsewhere, nothing is typed and AuthBar beeps.
+- **Only an https page is a site, and a port is part of it.** A plain http page can be
+  anyone on the network answering under the real name, and another port on the same
+  machine can be another program. Such pages get the account list only.
+- **Any app registered to open web links counts as a browser,** on the built-in list or
+  not, so no browser can end up with a key shared by all its pages. The price: in apps
+  that also open links (a terminal with a built-in browser), picks are not remembered.
+- **In the account list, nothing is selected unless the top account was already used on
+  this site.** Return then does nothing until the user moves the selection or searches.
+- **Focus is checked once more just before the keys go out,** after the wait for the
+  shortcut's own keys to come up, and the app must be the one in front. A pick is
+  remembered only after its code was actually typed.
+- **`--probe` exists only in debug builds.** In the installed app any program could have
+  started AuthBar with that flag and read, through AuthBar's Accessibility permission,
+  which pages the user is on.
+- **Site names are cut at the front when they do not fit,** so the end of a long address,
+  which says whose it is, stays visible.
+- **A suggestion that names accounts also offers "Başka hesap…",** which opens the account
+  list, and the list can forget ("Unut") the link between this site and an account. Without
+  these, a second account on the same site was out of reach once one had been used there.
+- **The request to browsers is handed back on quit as well,** and AuthBar remembers which
+  browsers it switched on, so a browser is still handed back after AuthBar was killed. A
+  request that fails (a browser still starting up) is repeated.
+- **Closing a suggestion holds across the boxes of a six-box input,** until focus leaves
+  the code fields of that app.
+- **Clue lists tuned** from what real pages say: Turkish endings on "kodu" (`kodunuzu`),
+  identifiers written as one word (`otpcode`, `TOTPcode`), "the authenticator app on your
+  phone" (only a code *sent* to the phone is refused), and recovery, backup and country
+  codes on 2FA pages.
 - **The app is signed with the hardened runtime** (`build.sh`), so other programs cannot
   load their own code into AuthBar and borrow its Keychain and Accessibility access. The
   camera gets an explicit entitlement because the hardened runtime requires one.

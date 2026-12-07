@@ -50,15 +50,18 @@ final class SuggestionPanel {
         panel.orderFrontRegardless()
     }
 
+    /// `onForget` undoes the link between this site and an account marked as used on it.
     func showPicker(rows: [Row], siteName: String, near frame: CGRect?,
-                    onPick: @escaping (Account) -> Void, onCancel: @escaping () -> Void) {
+                    onPick: @escaping (Account) -> Void, onForget: @escaping (Account) -> Void,
+                    onCancel: @escaping () -> Void) {
         isShowingSuggestion = false
         isShowingPicker = true
         panel.allowsKey = true
         panel.onCancel = onCancel
         // Return in the search box is deliberate; a click may be the tail of a double-click.
         present(PickerView(rows: rows, siteName: siteName, onPick: onPick,
-                           onClick: { [weak self] account in self?.ifSettled { onPick(account) } }), near: frame)
+                           onClick: { [weak self] account in self?.ifSettled { onPick(account) } },
+                           onForget: { [weak self] account in self?.ifSettled { onForget(account) } }), near: frame)
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -88,6 +91,38 @@ final class SuggestionPanel {
         let size = host.fittingSize
         panel.contentView = host
         panel.setFrame(CGRect(origin: Self.origin(for: size, near: frame), size: size), display: true)
+    }
+
+    // MARK: What the suggestion shows
+
+    enum Entry: Equatable {
+        /// "Hesap seç": no account has been used on this site yet.
+        case choose
+        case account(UUID)
+        /// "Başka hesap": opens the account list from a suggestion that names accounts.
+        case other
+    }
+
+    static func entries(for rows: [Row]) -> [Entry] {
+        rows.isEmpty ? [.choose] : rows.map { .account($0.id) } + [.other]
+    }
+
+    // MARK: Selection in the account list
+
+    enum ArrowKey { case up, down }
+
+    /// The top row starts selected only when that account was already used on this site.
+    /// Otherwise Return does nothing until the user moves the selection or searches.
+    static func initialSelection(for rows: [Row]) -> Int? {
+        rows.first?.kind == .remembered ? 0 : nil
+    }
+
+    static func selection(after key: ArrowKey, from current: Int?, count: Int) -> Int? {
+        guard count > 0 else { return nil }
+        switch key {
+        case .down: return min((current ?? -1) + 1, count - 1)
+        case .up: return current.map { max($0 - 1, 0) }
+        }
     }
 
     // MARK: Placement
@@ -153,6 +188,8 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+// Site names are cut at the front (`.truncationMode(.head)`) when they do not fit: the end of
+// an address says whose it is ("…session-verify.example.net", not "accounts.google.com.sig…").
 private let shortcutHint = "⌃⌥A"
 
 private struct PanelBackground: ViewModifier {
@@ -181,16 +218,30 @@ private struct SuggestionView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if rows.isEmpty {
-                chooseRow
-            } else {
-                ForEach(rows) { row in
-                    if row.id != rows.first?.id { Divider() }
-                    accountRow(row, isFirst: row.id == rows.first?.id)
+            ForEach(Array(SuggestionPanel.entries(for: rows).enumerated()), id: \.offset) { index, entry in
+                if index > 0 { Divider() }
+                switch entry {
+                case .choose:
+                    chooseRow
+                case .account(let id):
+                    if let row = rows.first(where: { $0.id == id }) { accountRow(row, isFirst: index == 0) }
+                case .other:
+                    otherRow
                 }
             }
         }
         .modifier(PanelBackground())
+    }
+
+    private var otherRow: some View {
+        HStack {
+            Text("Başka hesap…").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onChoose)
+        .accessibilityAddTraits(.isButton)
     }
 
     private var closeButton: some View {
@@ -207,7 +258,7 @@ private struct SuggestionView: View {
             Image(systemName: "lock.shield").foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Hesap seç").font(.headline)
-                Text(siteName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(siteName).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             }
             Spacer(minLength: 4)
             KeyCap()
@@ -224,7 +275,7 @@ private struct SuggestionView: View {
             Image(systemName: "lock.shield.fill").foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 1) {
                 Text(a.title).font(.headline).lineLimit(1)
-                Text(siteName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(siteName).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 if !a.subtitle.isEmpty {
                     Text(a.subtitle).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
                 }
@@ -265,10 +316,21 @@ private struct PickerView: View {
     let onPick: (Account) -> Void
     /// A click on a row.
     let onClick: (Account) -> Void
+    let onForget: (Account) -> Void
 
     @State private var search = ""
-    @State private var selection = 0
+    @State private var selection: Int?
     @FocusState private var searchFocused: Bool
+
+    init(rows: [SuggestionPanel.Row], siteName: String, onPick: @escaping (Account) -> Void,
+         onClick: @escaping (Account) -> Void, onForget: @escaping (Account) -> Void) {
+        self.rows = rows
+        self.siteName = siteName
+        self.onPick = onPick
+        self.onClick = onClick
+        self.onForget = onForget
+        _selection = State(initialValue: SuggestionPanel.initialSelection(for: rows))
+    }
 
     private static let rowHeight: CGFloat = 40
     private static let visibleRows = 6
@@ -287,10 +349,16 @@ private struct PickerView: View {
                 TextField("Hesap ara", text: $search)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
-                    .onSubmit { if filtered.indices.contains(selection) { onPick(filtered[selection].account) } }
-                    .onKeyPress(.downArrow) { selection = min(selection + 1, max(filtered.count - 1, 0)); return .handled }
-                    .onKeyPress(.upArrow) { selection = max(selection - 1, 0); return .handled }
-                Text(siteName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .onSubmit { if let selection, filtered.indices.contains(selection) { onPick(filtered[selection].account) } }
+                    .onKeyPress(.downArrow) {
+                        selection = SuggestionPanel.selection(after: .down, from: selection, count: filtered.count)
+                        return .handled
+                    }
+                    .onKeyPress(.upArrow) {
+                        selection = SuggestionPanel.selection(after: .up, from: selection, count: filtered.count)
+                        return .handled
+                    }
+                Text(siteName).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             }
             .padding(10)
             Divider()
@@ -306,13 +374,16 @@ private struct PickerView: View {
                 }
                 .frame(height: Self.rowHeight * CGFloat(Self.visibleRows))
                 .onChange(of: selection) { _, new in
-                    if filtered.indices.contains(new) { proxy.scrollTo(filtered[new].id) }
+                    if let new, filtered.indices.contains(new) { proxy.scrollTo(filtered[new].id) }
                 }
             }
         }
         .modifier(PanelBackground())
         .onAppear { searchFocused = true }
-        .onChange(of: search) { _, _ in selection = 0 }
+        // Searching is a choice: the best match is selected. Clearing the search starts over.
+        .onChange(of: search) { _, new in
+            selection = new.isEmpty ? SuggestionPanel.initialSelection(for: rows) : (self.filtered.isEmpty ? nil : 0)
+        }
     }
 
     private func pickerRow(_ row: SuggestionPanel.Row, selected: Bool) -> some View {
@@ -325,7 +396,11 @@ private struct PickerView: View {
             }
             Spacer(minLength: 4)
             switch row.kind {
-            case .remembered: Text("bu sitede kullanıldı").font(.caption2).foregroundStyle(.secondary)
+            case .remembered:
+                Text("bu sitede kullanıldı").font(.caption2).foregroundStyle(.secondary)
+                Button("Unut") { onForget(row.account) }
+                    .buttonStyle(.plain).font(.caption2).foregroundStyle(Color.accentColor)
+                    .help("Bu hesabı bu site için unut")
             case .guess: Text("ilk kullanım").font(.caption2).foregroundStyle(.orange)
             case nil: EmptyView()
             }

@@ -19,22 +19,36 @@ final class FocusWatcher {
     private static let maxBoxWidth: CGFloat = 80
     private static let maxTextLength = 200
     private static let exposeAttribute = "AXEnhancedUserInterface"
+    private static let exposedKey = "autofillExposedBrowsers"
 
     private let onChange: (Focus?) -> Void
     private let queue = DispatchQueue(label: "local.authbar.focus-watcher", qos: .userInitiated)
     private let systemWide = AXUIElementCreateSystemWide()
 
+    private struct FrontApp {
+        let element: AXUIElement
+        let pid: pid_t
+        let bundleID: String
+        let opensWebLinks: Bool
+        let launched: TimeInterval
+    }
+
     // Only touched on `queue`.
     private var timer: DispatchSourceTimer?
     private var last: Focus?
-    private var bundleIDs: [pid_t: String] = [:]
-    /// Browsers we asked to expose page content, with the value the switch had before.
-    private var exposed: [pid_t: Bool] = [:]
+    /// Facts about running apps that do not change while they run.
+    private var apps: [pid_t: (bundleID: String, opensWebLinks: Bool, launched: TimeInterval)] = [:]
+    /// Which browsers were asked to expose page content. Saved, so that a browser switched
+    /// on before AuthBar was quit or killed is still handed back by the next run.
+    private var pageContent: PageContentSwitch
+    private let defaults: UserDefaults
 
     /// `onChange` runs on the main queue: a newly focused text field, the same one after it
     /// moved, or nil when focus is not on a text field.
-    init(onChange: @escaping (Focus?) -> Void) {
+    init(defaults: UserDefaults = .standard, onChange: @escaping (Focus?) -> Void) {
+        self.defaults = defaults
         self.onChange = onChange
+        pageContent = PageContentSwitch(ours: PageContentSwitch.decode(defaults.object(forKey: Self.exposedKey)))
     }
 
     func start() {
@@ -49,41 +63,62 @@ final class FocusWatcher {
         }
     }
 
-    /// Also gives back the page-content switch to every browser it was taken from.
-    func stop() {
-        queue.async { [self] in
+    /// Also gives back the page-content switch to every browser it was taken from. `wait`
+    /// is for quitting, when the process ends before queued work would run.
+    func stop(wait: Bool = false) {
+        let work = { [self] in
             timer?.cancel()
             timer = nil
             last = nil
-            for (pid, previous) in exposed where !previous {
-                AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), Self.exposeAttribute as CFString, kCFBooleanFalse)
-            }
-            exposed = [:]
+            handBackPageContent()
         }
+        if wait { queue.sync(execute: work) } else { queue.async(execute: work) }
     }
 
     /// Where keyboard focus is now, whatever kind of element has it: the app, and the site
     /// key for it (nil when it cannot be tied to a site).
     func currentSite(_ completion: @escaping ((site: SiteKey?, pid: pid_t)?) -> Void) {
         queue.async { [self] in
-            var result: (site: SiteKey?, pid: pid_t)?
-            if let app = focusedApp() {
-                var snapshot = FieldSnapshot(role: "", bundleID: app.bundleID)
-                if let focused = element(app.element, kAXFocusedUIElementAttribute) {
-                    addSurroundings(of: focused, app: app, to: &snapshot)
-                }
-                result = (SiteKey(snapshot: snapshot), app.pid)
-            }
+            let result = site()
             DispatchQueue.main.async { completion(result) }
         }
     }
 
+    /// True when `element` has keyboard focus and its app is the one in front.
     func isFocused(_ element: AXUIElement, pid: pid_t, _ completion: @escaping (Bool) -> Void) {
         queue.async { [self] in
-            let focused = self.element(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute)
-            let same = focused.map { CFEqual($0, element) } ?? false
+            let same = hasFocus(element, pid: pid)
             DispatchQueue.main.async { completion(same) }
         }
+    }
+
+    /// `currentSite` and `isFocused` answered at once, for the last check before typing.
+    /// They wait for the watcher's queue, so they are not for the main queue.
+    func currentSiteNow() -> (site: SiteKey?, pid: pid_t)? {
+        dispatchPrecondition(condition: .notOnQueue(queue))
+        return queue.sync { site() }
+    }
+
+    func isFocusedNow(_ element: AXUIElement, pid: pid_t) -> Bool {
+        dispatchPrecondition(condition: .notOnQueue(queue))
+        return queue.sync { hasFocus(element, pid: pid) }
+    }
+
+    private func site() -> (site: SiteKey?, pid: pid_t)? {
+        guard let app = focusedApp() else { return nil }
+        var snapshot = FieldSnapshot(role: "", appOpensWebLinks: app.opensWebLinks, bundleID: app.bundleID)
+        if let focused = element(app.element, kAXFocusedUIElementAttribute) {
+            addSurroundings(of: focused, app: app, to: &snapshot)
+        }
+        return (SiteKey(snapshot: snapshot), app.pid)
+    }
+
+    /// The app must be in front as well: an app keeps a focused element of its own while
+    /// another app has the keyboard.
+    private func hasFocus(_ element: AXUIElement, pid: pid_t) -> Bool {
+        guard let app = focusedApp(), app.pid == pid,
+              let focused = self.element(app.element, kAXFocusedUIElementAttribute) else { return false }
+        return CFEqual(focused, element)
     }
 
     // MARK: Surroundings
@@ -143,31 +178,62 @@ final class FocusWatcher {
         DispatchQueue.main.async { [onChange] in onChange(focus) }
     }
 
-    private func focusedApp() -> (element: AXUIElement, pid: pid_t, bundleID: String)? {
+    private func focusedApp() -> FrontApp? {
         guard let app = element(systemWide, kAXFocusedApplicationAttribute) else { return nil }
         var pid: pid_t = 0
         guard AXUIElementGetPid(app, &pid) == .success else { return nil }
-        if bundleIDs[pid] == nil {
-            if bundleIDs.count > 64 { bundleIDs = [:] }
-            bundleIDs[pid] = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+        if apps[pid] == nil {
+            if apps.count > 64 { apps = [:] }
+            let running = NSRunningApplication(processIdentifier: pid)
+            apps[pid] = (running?.bundleIdentifier ?? "", Browsers.opensWebLinks(running?.bundleURL), Self.launchTime(of: running))
         }
-        return (app, pid, bundleIDs[pid] ?? "")
+        let facts = apps[pid] ?? ("", false, 0)
+        return FrontApp(element: app, pid: pid, bundleID: facts.bundleID, opensWebLinks: facts.opensWebLinks,
+                        launched: facts.launched)
     }
 
-    private func exposePageContent(of app: (element: AXUIElement, pid: pid_t, bundleID: String)) {
-        guard Browsers.chromium.contains(app.bundleID), exposed[app.pid] == nil else { return }
-        let previous = (attribute(app.element, Self.exposeAttribute) as? Bool) ?? false
-        exposed[app.pid] = previous
-        if !previous {
-            AXUIElementSetAttributeValue(app.element, Self.exposeAttribute as CFString, kCFBooleanTrue)
+    private static func launchTime(of app: NSRunningApplication?) -> TimeInterval {
+        app?.launchDate?.timeIntervalSince1970 ?? 0
+    }
+
+    private func exposePageContent(of app: FrontApp) {
+        guard Browsers.chromium.contains(app.bundleID) else { return }
+        let browser = PageContentSwitch.Browser(pid: app.pid, launched: app.launched)
+        guard pageContent.needsLook(browser) else { return }
+        let alreadyOn = (attribute(app.element, Self.exposeAttribute) as? Bool) ?? false
+        guard pageContent.shouldAsk(browser, alreadyOn: alreadyOn) else { return }
+        let result = AXUIElementSetAttributeValue(app.element, Self.exposeAttribute as CFString, kCFBooleanTrue)
+        pageContent.asked(browser, succeeded: result == .success)
+        savePageContent()
+    }
+
+    private func handBackPageContent() {
+        for browser in pageContent.toHandBack {
+            let running = NSRunningApplication(processIdentifier: browser.pid)
+            let stillThere = running.map {
+                Browsers.chromium.contains($0.bundleIdentifier ?? "") && Self.launchTime(of: $0) == browser.launched
+            } ?? false
+            // Gone, or its process number went to another program: nothing to hand back.
+            guard stillThere else { pageContent.handedBack(browser); continue }
+            let element = AXUIElementCreateApplication(browser.pid)
+            if AXUIElementSetAttributeValue(element, Self.exposeAttribute as CFString, kCFBooleanFalse) == .success {
+                pageContent.handedBack(browser)
+            }
         }
+        pageContent.reset()
+        savePageContent()
+    }
+
+    private func savePageContent() {
+        let stored = pageContent.stored
+        if stored != (defaults.stringArray(forKey: Self.exposedKey) ?? []) { defaults.set(stored, forKey: Self.exposedKey) }
     }
 
     // MARK: Snapshot
 
     private func snapshot(of field: AXUIElement, role: String,
-                          app: (element: AXUIElement, pid: pid_t, bundleID: String)) -> FieldSnapshot {
-        var snapshot = FieldSnapshot(role: role, bundleID: app.bundleID)
+                          app: FrontApp) -> FieldSnapshot {
+        var snapshot = FieldSnapshot(role: role, appOpensWebLinks: app.opensWebLinks, bundleID: app.bundleID)
         snapshot.subrole = string(field, kAXSubroleAttribute)
         snapshot.domID = string(field, "AXDOMIdentifier")
         snapshot.domClasses = ((attribute(field, "AXDOMClassList") as? [String]) ?? []).prefix(20).map { String($0.prefix(Self.maxTextLength)) }
@@ -192,7 +258,7 @@ final class FocusWatcher {
 
     /// Fills in whether `element` sits in a web page and which one, climbing from the element
     /// itself (with no field focused, the page is what has focus).
-    private func addSurroundings(of element: AXUIElement, app: (element: AXUIElement, pid: pid_t, bundleID: String),
+    private func addSurroundings(of element: AXUIElement, app: FrontApp,
                                  to snapshot: inout FieldSnapshot) {
         var chain: [AXUIElement] = [], roles: [String?] = []
         var current: AXUIElement? = element
@@ -210,7 +276,9 @@ final class FocusWatcher {
             let page = chain[index]
             let url = attribute(page, kAXURLAttribute) as? URL
             snapshot.inWebContent = true
+            snapshot.scheme = url?.scheme
             snapshot.host = url?.host
+            snapshot.port = url?.port
             snapshot.pagePath = url.map { String($0.path.prefix(Self.maxTextLength)) }
             snapshot.pageTitle = string(page, kAXTitleAttribute)
             return

@@ -37,8 +37,9 @@ final class AutofillController: ObservableObject {
     /// nil when the field cannot be tied to one; then there are no candidates, nothing is
     /// remembered and the shortcut never types directly.
     private var shown: (focus: FocusWatcher.Focus, site: SiteKey?, candidates: [Candidate])?
-    /// The field whose suggestion the user closed; stays closed while it keeps focus.
-    private var closedElement: AXUIElement?
+    /// The app in which the user closed a suggestion. It stays closed while focus stays on
+    /// code fields there: the boxes of a six-box input are separate fields.
+    private var closedIn: pid_t?
     private var quietUntil: [pid_t: Date] = [:]
 
     init(store: AccountStore) {
@@ -66,6 +67,11 @@ final class AutofillController: ObservableObject {
     /// name. Guesses only order the account list, which the user opens.
     static func suggested(for site: SiteKey?, store: AccountStore) -> [Candidate] {
         Array(ranked(for: site, store: store).filter { $0.kind == .remembered }.prefix(maxRows))
+    }
+
+    static func staysClosed(closedIn: pid_t?, focusPid: pid_t?, isCodeField: Bool) -> Bool {
+        guard let closedIn, let focusPid else { return false }
+        return closedIn == focusPid && isCodeField
     }
 
     /// After the account list closes: is keyboard focus back in the app, and on the site, the
@@ -104,15 +110,23 @@ final class AutofillController: ObservableObject {
         }
     }
 
-    private func stop() {
+    /// `wait` is for quitting: the browsers get their switch back before the process ends.
+    private func stop(wait: Bool = false) {
         guard running else { return }
         running = false
-        watcher.stop()
+        watcher.stop(wait: wait)
         hotkey = nil
         panel.hide()
         focus = nil
         shown = nil
-        closedElement = nil
+        closedIn = nil
+    }
+
+    /// Call when AuthBar quits.
+    func shutdown() {
+        trustTimer?.invalidate()
+        trustTimer = nil
+        stop(wait: true)
     }
 
     // MARK: Suggesting
@@ -122,7 +136,8 @@ final class AutofillController: ObservableObject {
     private func focusChanged(_ new: FocusWatcher.Focus?) {
         guard running else { return }
         focus = new
-        if let closed = closedElement, new.map({ !CFEqual($0.element, closed) }) ?? true { closedElement = nil }
+        let onCodeField = new.map { OTPFieldDetector.isCodeField($0.snapshot) } ?? false
+        if !Self.staysClosed(closedIn: closedIn, focusPid: new?.pid, isCodeField: onCodeField) { closedIn = nil }
         // While the account list is open, AuthBar itself has keyboard focus.
         guard !panel.isShowingPicker else { return }
         guard let new, shouldSuggest(for: new) else { return hideSuggestion() }
@@ -141,14 +156,14 @@ final class AutofillController: ObservableObject {
             onPick: { [weak self] account in self?.fill(account, into: new, site: site) },
             onChoose: { [weak self] in self?.openPicker(for: new, site: site, pid: new.pid) },
             onClose: { [weak self] in
-                self?.closedElement = new.element
+                self?.closedIn = new.pid
                 self?.hideSuggestion()
             })
     }
 
     private func shouldSuggest(for focus: FocusWatcher.Focus) -> Bool {
         guard hasUsableAccounts, OTPFieldDetector.isCodeField(focus.snapshot) else { return false }
-        if let closed = closedElement, CFEqual(closed, focus.element) { return false }
+        if closedIn == focus.pid { return false }
         return (quietUntil[focus.pid] ?? .distantPast) < Date()
     }
 
@@ -168,22 +183,30 @@ final class AutofillController: ObservableObject {
     /// Types `account`'s current code, once keyboard focus is where the user chose it for:
     /// the very same field when one was detected (`field`), otherwise the same app and site.
     /// Checked a few times, because focus takes a moment to return after the account list
-    /// closes. If it never does, nothing is typed.
+    /// closes, and once more just before the keys go out. If focus is elsewhere, nothing is
+    /// typed, nothing is remembered and AuthBar beeps.
     private func fill(_ account: Account, into field: FocusWatcher.Focus?, site: SiteKey?, pid: pid_t? = nil,
                       attemptsLeft: Int = 4) {
         hideSuggestion()
         let pid = field?.pid ?? pid
         if let pid { quietUntil[pid] = Date().addingTimeInterval(Self.quietPeriod) }
+        let watcher = watcher
         let proceed = { [weak self] (onTarget: Bool) in
             guard let self, self.running else { return }
-            if onTarget {
-                if let site { self.store.sitePicks.remember(account.id, for: site) }
-                return CodeTyper.type(TOTP.code(for: account))
+            guard onTarget else {
+                guard attemptsLeft > 0 else { return NSSound.beep() }
+                return DispatchQueue.main.asyncAfter(deadline: .now() + Self.focusRetryDelay) { [weak self] in
+                    self?.fill(account, into: field, site: site, pid: pid, attemptsLeft: attemptsLeft - 1)
+                }
             }
-            guard attemptsLeft > 0 else { return NSSound.beep() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.focusRetryDelay) { [weak self] in
-                self?.fill(account, into: field, site: site, pid: pid, attemptsLeft: attemptsLeft - 1)
+            let stillOnTarget: () -> Bool = {
+                if let field { return watcher.isFocusedNow(field.element, pid: field.pid) }
+                return Self.isSameTarget(now: watcher.currentSiteNow(), site: site, pid: pid)
             }
+            CodeTyper.type(TOTP.code(for: account), confirm: stillOnTarget, completion: { [weak self] typed in
+                guard typed else { return NSSound.beep() }
+                if let site { self?.store.sitePicks.remember(account.id, for: site) }
+            })
         }
         if let field {
             watcher.isFocused(field.element, pid: field.pid, proceed)
@@ -210,6 +233,11 @@ final class AutofillController: ObservableObject {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.focusReturnDelay) {
                     self?.fill(account, into: checked, site: site, pid: pid)
                 }
+            },
+            onForget: { [weak self] account in
+                guard let self, let site else { return }
+                self.store.sitePicks.forget(account.id, for: site)
+                self.openPicker(for: field, site: site, pid: pid)
             },
             onCancel: { [weak self] in self?.panel.hide() })
     }

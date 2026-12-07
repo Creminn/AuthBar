@@ -29,6 +29,14 @@ final class SitePicks {
         self.all = all
     }
 
+    /// Undoes one pick: the account is no longer offered on this site.
+    func forget(_ id: UUID, for site: SiteKey) {
+        var all = all
+        let kept = (all[site.storageKey] ?? []).filter { $0 != id.uuidString }
+        all[site.storageKey] = kept.isEmpty ? nil : kept
+        self.all = all
+    }
+
     func forget(accountID: UUID) {
         all = all.compactMapValues { ids in
             let kept = ids.filter { $0 != accountID.uuidString }

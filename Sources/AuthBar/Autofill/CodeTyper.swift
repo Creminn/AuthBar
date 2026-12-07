@@ -12,10 +12,16 @@ enum CodeTyper {
         return digitKeyCodes[value]
     }
 
-    /// Characters that are not ASCII digits are skipped. `completion` runs on the main queue.
-    static func type(_ digits: String, completion: @escaping () -> Void = {}) {
+    /// Characters that are not ASCII digits are skipped. `confirm` is asked once, off the main
+    /// queue, at the last moment: after the wait for the shortcut's keys to come up and before
+    /// the first key goes out. False sends nothing. `completion` runs on the main queue and
+    /// says whether the code was typed. Tests replace `post`.
+    static func type(_ digits: String, confirm: @escaping () -> Bool = { true },
+                     post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
+                     completion: @escaping (Bool) -> Void = { _ in }) {
         DispatchQueue.global(qos: .userInitiated).async {
             waitForModifierRelease()
+            guard confirm() else { return DispatchQueue.main.async { completion(false) } }
             // A private source keeps the keys the user is physically holding out of these events.
             let source = CGEventSource(stateID: .privateState)
             for digit in digits {
@@ -26,11 +32,11 @@ enum CodeTyper {
                     event.flags = []
                     // Makes the result a digit on layouts whose digit row needs Shift.
                     event.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
-                    event.post(tap: .cghidEventTap)
+                    post(event)
                 }
                 usleep(15_000) // lets six-box inputs move focus to the next box
             }
-            DispatchQueue.main.async(execute: completion)
+            DispatchQueue.main.async { completion(true) }
         }
     }
 

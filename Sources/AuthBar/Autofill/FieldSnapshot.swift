@@ -19,11 +19,17 @@ struct FieldSnapshot: Equatable {
     var inWebContent: Bool = false
     /// False when the field is nested too deep to tell what surrounds it.
     var ancestryComplete: Bool = true
+    /// The page address's scheme (`https`); nil outside web content.
+    var scheme: String? = nil
     /// Page host; nil outside web content, and for pages without one (`about:srcdoc`, `data:`, files).
     var host: String? = nil
+    /// The port in the page's address, when it names one.
+    var port: Int? = nil
     var pagePath: String? = nil
     /// The page's title, or the window's title outside web content.
     var pageTitle: String? = nil
+    /// True when the app is registered to open web links: a browser, on the list or not.
+    var appOpensWebLinks: Bool = false
     var bundleID: String
 
     var isSecure: Bool { subrole == "AXSecureTextField" }

@@ -61,6 +61,24 @@ final class SitePicksTests: XCTestCase {
         XCTAssertEqual(picks.accountIDs(for: .host("github.com")), [b, a])
     }
 
+    /// A wrong pick can be undone without deleting the account.
+    func testForgettingOneAccountOnOneSite() {
+        let picks = SitePicks(defaults: defaults)
+        let github = SiteKey.host("github.com"), other = SiteKey.host("example.com")
+        picks.remember(a, for: github)
+        picks.remember(b, for: github)
+        picks.remember(a, for: other)
+
+        picks.forget(a, for: github)
+        XCTAssertEqual(picks.accountIDs(for: github), [b])
+        XCTAssertEqual(picks.accountIDs(for: other), [a])
+
+        picks.forget(b, for: github)
+        XCTAssertEqual(picks.accountIDs(for: github), [])
+        XCTAssertNil(defaults.dictionary(forKey: "sitePicks")?["github.com"], "no empty entries are left behind")
+        picks.forget(b, for: github) // nothing to forget: no crash
+    }
+
     /// A suggestion names an account only on a site where it was used before. A matching
     /// name is not enough: a look-alike address (github.ws) carries the same name.
     func testOnlyAccountsUsedOnASiteAreSuggested() {

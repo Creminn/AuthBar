@@ -1,8 +1,12 @@
 import ApplicationServices
 import Foundation
 
+#if DEBUG
 /// `AuthBar --probe [seconds]` prints what the focus watcher sees and how the detector judges
 /// it, for tuning the clue lists against real pages. It prints no account data and never types.
+///
+/// Debug builds only. In the app people install, any program could start AuthBar with this
+/// flag and read, through AuthBar's own Accessibility permission, which pages the user is on.
 enum AutofillProbe {
     static func runIfRequested() {
         let arguments = CommandLine.arguments
@@ -37,3 +41,4 @@ enum AutofillProbe {
         return String(String.UnicodeScalarView(line.unicodeScalars.filter { $0.properties.generalCategory != .control }))
     }
 }
+#endif

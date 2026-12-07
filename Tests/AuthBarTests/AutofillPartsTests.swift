@@ -13,6 +13,35 @@ final class AutofillPartsTests: XCTestCase {
         XCTAssertNil(CodeTyper.keyCode(for: "٣"), "only ASCII digits are typed")
     }
 
+    /// Focus is checked once more at the last moment, after waiting for the shortcut's keys to
+    /// come up: if it has moved, not a single key is sent.
+    func testNothingIsTypedWhenTheLastCheckFails() throws {
+        try XCTSkipIf(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true) == nil, "no event system in this session")
+        let finished = expectation(description: "finished")
+        let posted = Recorder()
+        CodeTyper.type("123456", confirm: { false }, post: { posted.add($0) }) { typed in
+            XCTAssertFalse(typed)
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 5)
+        XCTAssertEqual(posted.keys.count, 0)
+    }
+
+    func testDigitsGoOutAsKeyPressesWithoutModifiers() throws {
+        try XCTSkipIf(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true) == nil, "no event system in this session")
+        let finished = expectation(description: "finished")
+        let posted = Recorder()
+        CodeTyper.type("05 9a1", confirm: { true }, post: { posted.add($0) }) { typed in
+            XCTAssertTrue(typed)
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 5)
+        // 0, 5, 9, 1: a press and a release each; the space and the letter are skipped.
+        XCTAssertEqual(posted.keys.map(\.code), [29, 29, 23, 23, 25, 25, 18, 18])
+        XCTAssertEqual(posted.keys.map(\.down), [true, false, true, false, true, false, true, false])
+        XCTAssertTrue(posted.keys.allSatisfy { $0.flags.intersection([.maskControl, .maskAlternate, .maskCommand, .maskShift]).isEmpty })
+    }
+
     func testRowBoxCountForSixBoxes() {
         let boxes = (0..<6).map { CGRect(x: 100 + CGFloat($0) * 40, y: 300, width: 34, height: 30) }
         XCTAssertEqual(FocusWatcher.rowBoxCount(of: boxes[0], among: boxes), 6)
@@ -89,6 +118,18 @@ final class AutofillPartsTests: XCTestCase {
         XCTAssertEqual(FocusWatcher.surroundings(rolesUpward: ["AXGroup", "AXApplication"], truncated: true), .unknown)
     }
 
+    // MARK: Closing a suggestion
+
+    /// The boxes of a six-box input are separate fields: closing the suggestion on one must
+    /// hold while the user types across the others.
+    func testAClosedSuggestionStaysClosedAcrossCodeFieldsOfTheSameApp() {
+        XCTAssertTrue(AutofillController.staysClosed(closedIn: 42, focusPid: 42, isCodeField: true))
+        XCTAssertFalse(AutofillController.staysClosed(closedIn: 42, focusPid: 42, isCodeField: false), "focus left the code fields")
+        XCTAssertFalse(AutofillController.staysClosed(closedIn: 42, focusPid: 43, isCodeField: true), "another app")
+        XCTAssertFalse(AutofillController.staysClosed(closedIn: 42, focusPid: nil, isCodeField: false), "no text field focused")
+        XCTAssertFalse(AutofillController.staysClosed(closedIn: nil, focusPid: 42, isCodeField: true), "nothing was closed")
+    }
+
     // MARK: Typing after the account list
 
     func testCodeIsTypedOnlyWhereTheAccountListWasOpened() {
@@ -106,9 +147,17 @@ final class AutofillPartsTests: XCTestCase {
         XCTAssertFalse(AutofillController.isSameTarget(now: (site: nil, pid: 7), site: nil, pid: 42))
     }
 
+    func testEveryChromiumBrowserCountsAsABrowser() {
+        XCTAssertTrue(Browsers.chromium.isSubset(of: Browsers.all))
+        XCTAssertTrue(Browsers.chromium.contains("com.google.Chrome"))
+    }
+
+    // The probe is left out of release builds, so its tests are too.
+    #if DEBUG
     func testProbeOutputStripsControlCharacters() {
         var field = FieldSnapshot(role: "AXTextField", bundleID: "com.google.Chrome")
         field.inWebContent = true
+        field.scheme = "https"
         field.host = "example.com"
         field.pageTitle = "bad\u{1B}[2Jtitle\nnext"
         field.domID = "otp"
@@ -119,14 +168,20 @@ final class AutofillPartsTests: XCTestCase {
         XCTAssertEqual(AutofillProbe.describe(nil), "no text field focused")
     }
 
-    func testEveryChromiumBrowserCountsAsABrowser() {
-        XCTAssertTrue(Browsers.chromium.isSubset(of: Browsers.all))
-        XCTAssertTrue(Browsers.chromium.contains("com.google.Chrome"))
-    }
-
     func testProbeShowsWhenAFieldHasNoSite() {
         var field = FieldSnapshot(role: "AXTextField", bundleID: "com.google.Chrome")
         field.inWebContent = true
         XCTAssertTrue(AutofillProbe.describe(field).contains("site=(none)"))
+    }
+    #endif
+}
+
+/// Collects what CodeTyper would have sent, instead of sending it.
+private final class Recorder {
+    private let lock = NSLock()
+    private var recorded: [(code: Int64, down: Bool, flags: CGEventFlags)] = []
+    var keys: [(code: Int64, down: Bool, flags: CGEventFlags)] { lock.withLock { recorded } }
+    func add(_ event: CGEvent) {
+        lock.withLock { recorded.append((event.getIntegerValueField(.keyboardEventKeycode), event.type == .keyDown, event.flags)) }
     }
 }

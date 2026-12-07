@@ -7,7 +7,9 @@ struct AuthBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     init() {
+        #if DEBUG
         AutofillProbe.runIfRequested()
+        #endif
     }
 
     var body: some Scene {
@@ -43,6 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateTitle()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.updateTitle() }
         RunLoop.main.add(timer!, forMode: .common)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        autofill?.shutdown()
     }
 
     private func updateTitle() {

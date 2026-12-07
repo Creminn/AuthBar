@@ -83,7 +83,7 @@ final class AccountMatcherTests: XCTestCase {
     }
 
     func testSiteKeyForWebContent() {
-        let web = FieldSnapshot(role: "AXTextField", inWebContent: true, host: "GitHub.com.", bundleID: "com.google.Chrome")
+        let web = FieldSnapshot(role: "AXTextField", inWebContent: true, scheme: "https", host: "GitHub.com.", bundleID: "com.google.Chrome")
         XCTAssertEqual(SiteKey(snapshot: web), .host("github.com"))
         XCTAssertEqual(SiteKey(snapshot: web)?.storageKey, "github.com")
         XCTAssertEqual(SiteKey(snapshot: web)?.displayName, "github.com")
@@ -122,8 +122,42 @@ final class AccountMatcherTests: XCTestCase {
     }
 
     func testAPageInABrowserStillGetsItsHost() {
-        let page = FieldSnapshot(role: "AXTextField", inWebContent: true, host: "github.com", bundleID: "org.mozilla.firefox")
+        let page = FieldSnapshot(role: "AXTextField", inWebContent: true, scheme: "https", host: "github.com", bundleID: "org.mozilla.firefox")
         XCTAssertEqual(SiteKey(snapshot: page), .host("github.com"))
+    }
+
+    private func page(_ scheme: String?, port: Int? = nil) -> FieldSnapshot {
+        FieldSnapshot(role: "AXTextField", inWebContent: true, scheme: scheme, host: "github.com", port: port, bundleID: "com.google.Chrome")
+    }
+
+    /// A plain http page can be anyone on the network answering under the real name.
+    func testOnlyHTTPSPagesAreSites() {
+        XCTAssertEqual(SiteKey(snapshot: page("https")), .host("github.com"))
+        XCTAssertEqual(SiteKey(snapshot: page("HTTPS")), .host("github.com"))
+        XCTAssertNil(SiteKey(snapshot: page("http")))
+        XCTAssertNil(SiteKey(snapshot: page("ftp")))
+        XCTAssertNil(SiteKey(snapshot: page(nil)))
+    }
+
+    /// Another port on the same machine can be another program altogether.
+    func testAnotherPortIsAnotherSite() {
+        XCTAssertEqual(SiteKey(snapshot: page("https", port: 443)), .host("github.com"))
+        XCTAssertEqual(SiteKey(snapshot: page("https", port: 8443)), .host("github.com:8443"))
+        XCTAssertEqual(SiteKey(snapshot: page("https", port: 8443))?.displayName, "github.com:8443")
+    }
+
+    func testAPortDoesNotChangeHowTheAccountListIsOrdered() {
+        XCTAssertEqual(candidates("github.com:8443"), candidates("github.com"))
+        XCTAssertFalse(candidates("github.com:8443").isEmpty)
+        XCTAssertEqual(candidates("github.github.io:8443"), [])
+    }
+
+    /// Any app that opens web links is treated as a browser, whether or not it is on the list.
+    func testAnAppThatOpensWebLinksIsNeverASite() {
+        var unlisted = FieldSnapshot(role: "AXTextField", bundleID: "com.example.NewBrowser")
+        XCTAssertEqual(SiteKey(snapshot: unlisted), .app("com.example.NewBrowser"))
+        unlisted.appOpensWebLinks = true
+        XCTAssertNil(SiteKey(snapshot: unlisted))
     }
 
     func testHostIsIgnoredOutsideWebContent() {
