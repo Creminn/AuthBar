@@ -11,7 +11,7 @@ Google Authenticator kodlarını macOS menü barında gösteren küçük, tamame
 Gereksinim: macOS 14+ ve Xcode (veya Xcode Command Line Tools).
 
 ```sh
-git clone https://github.com/ozo-beep/AuthBar.git
+git clone https://github.com/creminn/AuthBar.git
 cd AuthBar
 ./build.sh
 cp -R build/AuthBar.app ~/Applications/
@@ -50,3 +50,7 @@ Yalnızca TOTP (zamana dayalı) hesaplar desteklenir; HOTP hesaplar atlanır.
 ## Güvenlik notu
 
 Dışa aktarma QR kodu tüm 2FA anahtarlarını içerir. QR'ın ekran görüntüsünü/fotoğrafını aktardıktan sonra sil.
+
+## Lisans
+
+MIT. Bu proje [ozo-beep/AuthBar](https://github.com/ozo-beep/AuthBar) temel alınarak geliştirilmiştir.
