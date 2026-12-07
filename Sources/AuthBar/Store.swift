@@ -19,12 +19,16 @@ final class AccountStore: ObservableObject {
         didSet { UserDefaults.standard.set(order, forKey: "accountOrder") }
     }
 
+    /// Sites each account has been used on, for autofill. Not secret, so also outside the Keychain.
+    let sitePicks: SitePicks
+
     private var timer: Timer?
     private let storage: AccountStorage
     private var itemExists = false
 
-    init(storage: AccountStorage = KeychainStorage()) {
+    init(storage: AccountStorage = KeychainStorage(), sitePicks: SitePicks = SitePicks()) {
         self.storage = storage
+        self.sitePicks = sitePicks
         reload()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.now = Date() }
         RunLoop.main.add(timer!, forMode: .common)
@@ -86,6 +90,7 @@ final class AccountStore: ObservableObject {
         if pinnedID == a.id.uuidString { pinnedID = "" }
         favoriteIDs.remove(a.id.uuidString)
         order.removeAll { $0 == a.id.uuidString }
+        sitePicks.forget(accountID: a.id)
     }
 
     // MARK: Persistence
