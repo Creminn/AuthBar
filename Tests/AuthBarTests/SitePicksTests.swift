@@ -61,6 +61,26 @@ final class SitePicksTests: XCTestCase {
         XCTAssertEqual(picks.accountIDs(for: .host("github.com")), [b, a])
     }
 
+    /// A suggestion names an account only on a site where it was used before. A matching
+    /// name is not enough: a look-alike address (github.ws) carries the same name.
+    func testOnlyAccountsUsedOnASiteAreSuggested() {
+        let picks = SitePicks(defaults: defaults)
+        let store = AccountStore(storage: MemoryStorage(), sitePicks: picks)
+        let github = Account(issuer: "GitHub", name: "me", secret: Data([1]))
+        XCTAssertEqual(store.add([github]), 1)
+        let real = SiteKey.host("github.com"), lookalike = SiteKey.host("github.ws")
+
+        XCTAssertEqual(AutofillController.suggested(for: real, store: store), [])
+        XCTAssertEqual(AutofillController.suggested(for: lookalike, store: store), [])
+        XCTAssertEqual(AutofillController.ranked(for: real, store: store), [Candidate(account: github, kind: .guess)],
+                       "a name match still orders the account list")
+
+        picks.remember(github.id, for: real)
+        XCTAssertEqual(AutofillController.suggested(for: real, store: store), [Candidate(account: github, kind: .remembered)])
+        XCTAssertEqual(AutofillController.suggested(for: lookalike, store: store), [])
+        XCTAssertEqual(AutofillController.suggested(for: nil, store: store), [])
+    }
+
     func testDeletingAnAccountForgetsItsPicks() {
         let storage = MemoryStorage()
         let picks = SitePicks(defaults: defaults)

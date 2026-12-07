@@ -19,7 +19,18 @@ cat > $APP/Contents/Info.plist <<PLIST
   <key>NSCameraUsageDescription</key><string>AuthBar, hesap eklerken QR kodu okumak için kamerayı kullanır. Görüntü kaydedilmez.</string>
 </dict></plist>
 PLIST
+# The hardened runtime stops other programs from loading their own code into AuthBar
+# (DYLD_INSERT_LIBRARIES, unsigned libraries) and so from borrowing its Keychain and
+# Accessibility access. Under it the camera needs an explicit entitlement.
+cat > build/AuthBar.entitlements <<ENT
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.device.camera</key><true/>
+</dict></plist>
+ENT
 # Ad-hoc by default. A certificate from an Apple developer team keeps the app's identity stable
-# across builds, so macOS doesn't ask for Keychain and camera access again after each one.
-codesign --force --timestamp=none -s "${AUTHBAR_SIGN_IDENTITY:--}" $APP
+# across builds, so macOS doesn't ask for Keychain, camera and Accessibility access again after each one.
+codesign --force --timestamp=none --options runtime --entitlements build/AuthBar.entitlements \
+  -s "${AUTHBAR_SIGN_IDENTITY:--}" $APP
 echo "Built $APP"

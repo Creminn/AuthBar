@@ -5,6 +5,7 @@ Google Authenticator kodlarını macOS menü barında gösteren küçük, tamame
 - Gizli anahtarlar macOS **Keychain**'de saklanır; uygulama internete hiç bağlanmaz.
 - Google Authenticator'ın "Hesapları aktar" QR kodunu (`otpauth-migration://`) ve `otpauth://` bağlantılarını içe aktarır.
 - Bir koda tıklayınca panoya kopyalar; istediğin hesabın kodunu sürekli menü barında gösterebilirsin.
+- İstersen doğrulama kodu alanlarını algılar ve kodu alanın yanında önerir ([Otomatik doldurma](#otomatik-doldurma)).
 
 ## Kurulum
 
@@ -46,6 +47,33 @@ Yeni imzaya geçtikten sonra ilk açılışta bir kez daha izin istenebilir; **H
 - **Girişte aç**: Mac açılınca otomatik başlar.
 
 Yalnızca TOTP (zamana dayalı) hesaplar desteklenir; HOTP hesaplar atlanır.
+
+## Otomatik doldurma
+
+Bir sitede ya da uygulamada doğrulama kodu alanına odaklandığında AuthBar, alanın hemen altında uygun hesabı önerir. Öneriye tıklayınca (ya da **⌃⌥A** ile) o anki kod alana yazılır. AuthBar formu göndermez; yalnızca rakamları yazar.
+
+**Açmak için:** menüdeki **Otomatik doldur** kutusunu işaretle. macOS **Erişilebilirlik** izni ister (Sistem Ayarları → Gizlilik ve Güvenlik → Erişilebilirlik). Özellik varsayılan olarak kapalıdır.
+
+- **İlk kullanım:** Bir sitede ilk kez **Hesap seç** ile hesabı listeden seçersin; seçim o site (tam alan adı) için hatırlanır ve sonraki girişlerde hesap koduyla birlikte doğrudan önerilir. Listede, adı siteyle birebir eşleşen hesap (ör. `github.com` → GitHub) "ilk kullanım" etiketiyle en üstte durur. AuthBar bir hesabı yalnızca daha önce kullandığın sitede kendiliğinden önerir: her zamanki öneri yerine **Hesap seç** görüyorsan adres çubuğundaki alan adını kontrol et — benzer adlı sahte bir sitede olabilirsin.
+- **⌃⌥A:** Öneri görünüyorsa ve hesap o sitede daha önce kullanıldıysa kodu yazar. Diğer her durumda hesap listesini açar; böylece algılanmayan alanlarda ve terminalde de kullanabilirsin (Enter seçer, Esc kapatır).
+- **Kod hiçbir zaman kendiliğinden yazılmaz;** her zaman bir tıklama ya da kısayol gerekir. Öneri belirdikten ya da yer değiştirdikten sonraki ilk yarım saniyede tıklamalar yok sayılır. Hesap listesinden seçtikten sonra odak başka bir uygulamaya ya da siteye geçtiyse hiçbir şey yazılmaz (uyarı sesi duyulur).
+- Sayfanın adresi belirlenemezse (ör. adresi olmayan iç çerçeveler) öneride **Site belirlenemedi** yazar: yalnızca hesap listesi sunulur ve seçim hatırlanmaz.
+- Chrome, Arc, Brave, Edge, Vivaldi ve Opera sayfa içeriğini ancak istendiğinde erişilebilirlik API'sine açar. AuthBar özellik açıkken bunu ister, kapatınca geri alır. Bu, tarayıcının biraz daha fazla kaynak kullanmasına yol açabilir.
+
+**Ne okunur:** yalnızca odaktaki alanın tanımlayıcı bilgileri (türü, `id`/`class`, yer tutucu, etiket) ile sayfanın adresi ve başlığı. Alana yazdıkların okunmaz; hiçbir şey kaydedilmez ya da ağa gönderilmez. Saklanan tek şey "hangi sitede hangi hesap kullanıldı" eşleşmesidir (UserDefaults; gizli anahtar içermez).
+
+**İmza notu:** Erişilebilirlik izni de uygulamanın imzasına bağlıdır. Ad-hoc imzada her derlemeden sonra izni yeniden vermen gerekir; sabit bir sertifika kullanırsan (yukarıya bak) kalıcı olur.
+
+SMS/e-posta ile gelen kodlar ve HOTP desteklenmez. Firefox denenmemiştir.
+
+### Geliştirme
+
+```sh
+swift test                         # algılama ve eşleştirme testleri
+swift build && .build/debug/AuthBar --probe 30   # odaktaki alanın bilgilerini ve algılama sonucunu yazdırır
+```
+
+`--probe`, onu başlatan uygulamanın (ör. Terminal) Erişilebilirlik iznini kullanır; hesap bilgisi yazdırmaz ve hiçbir şey yazmaz. `Tests/Manual/otp-fields.html` farklı alan türlerini içeren bir deneme sayfasıdır (`?cycle=1` odağı alanlar arasında dolaştırır).
 
 ## Güvenlik notu
 

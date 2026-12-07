@@ -15,7 +15,11 @@ struct FieldSnapshot: Equatable {
     var frame: CGRect? = nil
     /// Equal-sized text fields on the same row, this one included. Six for a six-box code input.
     var rowBoxCount: Int = 0
-    /// Page host; nil outside web content.
+    /// True when the field sits inside a web page (in a browser or any app that embeds one).
+    var inWebContent: Bool = false
+    /// False when the field is nested too deep to tell what surrounds it.
+    var ancestryComplete: Bool = true
+    /// Page host; nil outside web content, and for pages without one (`about:srcdoc`, `data:`, files).
     var host: String? = nil
     var pagePath: String? = nil
     /// The page's title, or the window's title outside web content.

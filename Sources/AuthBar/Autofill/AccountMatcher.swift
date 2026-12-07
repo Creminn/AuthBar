@@ -5,9 +5,19 @@ enum SiteKey: Hashable {
     case host(String)
     case app(String)
 
-    init(snapshot: FieldSnapshot) {
-        let host = AccountMatcher.normalized(snapshot.host ?? "")
-        self = host.isEmpty ? .app(snapshot.bundleID) : .host(host)
+    /// Nil when the field cannot be tied to a site: a page without a host, surroundings that
+    /// could not be read, or anything in a browser that is not a page. A page must never pass
+    /// as its browser, because the browser's key would be shared by every page in it.
+    /// Without a key nothing is remembered or offered.
+    init?(snapshot: FieldSnapshot) {
+        if snapshot.inWebContent {
+            let host = AccountMatcher.normalized(snapshot.host ?? "")
+            guard !host.isEmpty else { return nil }
+            self = .host(host)
+        } else {
+            guard snapshot.ancestryComplete, !Browsers.all.contains(snapshot.bundleID) else { return nil }
+            self = .app(snapshot.bundleID)
+        }
     }
 
     /// Hosts cannot contain a colon, so app keys never collide with them.

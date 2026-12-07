@@ -82,16 +82,52 @@ final class AccountMatcherTests: XCTestCase {
         XCTAssertEqual(candidates("example.com"), [])
     }
 
-    func testSiteKey() {
-        let web = FieldSnapshot(role: "AXTextField", host: "GitHub.com.", bundleID: "com.google.Chrome")
+    func testSiteKeyForWebContent() {
+        let web = FieldSnapshot(role: "AXTextField", inWebContent: true, host: "GitHub.com.", bundleID: "com.google.Chrome")
         XCTAssertEqual(SiteKey(snapshot: web), .host("github.com"))
-        XCTAssertEqual(SiteKey(snapshot: web).storageKey, "github.com")
-        XCTAssertEqual(SiteKey(snapshot: web).displayName, "github.com")
+        XCTAssertEqual(SiteKey(snapshot: web)?.storageKey, "github.com")
+        XCTAssertEqual(SiteKey(snapshot: web)?.displayName, "github.com")
+    }
+
+    func testSiteKeyForNativeFields() {
         let native = FieldSnapshot(role: "AXTextField", bundleID: "com.apple.Terminal")
         XCTAssertEqual(SiteKey(snapshot: native), .app("com.apple.Terminal"))
-        XCTAssertEqual(SiteKey(snapshot: native).storageKey, "app:com.apple.Terminal")
-        XCTAssertEqual(SiteKey(snapshot: native).displayName, "Terminal")
-        let emptyHost = FieldSnapshot(role: "AXTextField", host: "", bundleID: "com.google.Chrome")
-        XCTAssertEqual(SiteKey(snapshot: emptyHost), .app("com.google.Chrome"))
+        XCTAssertEqual(SiteKey(snapshot: native)?.storageKey, "app:com.apple.Terminal")
+        XCTAssertEqual(SiteKey(snapshot: native)?.displayName, "Terminal")
+    }
+
+    /// A page must never be able to pass as "the browser": that key is shared by every page in it.
+    func testWebContentWithoutAHostHasNoSiteKey() {
+        let srcdocFrame = FieldSnapshot(role: "AXTextField", inWebContent: true, host: nil, bundleID: "com.google.Chrome")
+        XCTAssertNil(SiteKey(snapshot: srcdocFrame))
+        let emptyHost = FieldSnapshot(role: "AXTextField", inWebContent: true, host: "", bundleID: "com.google.Chrome")
+        XCTAssertNil(SiteKey(snapshot: emptyHost))
+    }
+
+    func testFieldWithUnknownSurroundingsHasNoSiteKey() {
+        // Nested too deep to tell whether it sits in a page.
+        let deep = FieldSnapshot(role: "AXTextField", ancestryComplete: false, bundleID: "com.google.Chrome")
+        XCTAssertNil(SiteKey(snapshot: deep))
+    }
+
+    /// In a browser a code field is always in a page. Whatever else has focus there (the
+    /// address bar, nothing readable at all) must not create a key shared by every page.
+    func testABrowserItselfIsNeverASite() {
+        for browser in ["com.google.Chrome", "company.thebrowser.Browser", "com.apple.Safari", "org.mozilla.firefox"] {
+            let toolbar = FieldSnapshot(role: "AXTextField", bundleID: browser)
+            XCTAssertNil(SiteKey(snapshot: toolbar), browser)
+            let nothingReadable = FieldSnapshot(role: "", bundleID: browser)
+            XCTAssertNil(SiteKey(snapshot: nothingReadable), browser)
+        }
+    }
+
+    func testAPageInABrowserStillGetsItsHost() {
+        let page = FieldSnapshot(role: "AXTextField", inWebContent: true, host: "github.com", bundleID: "org.mozilla.firefox")
+        XCTAssertEqual(SiteKey(snapshot: page), .host("github.com"))
+    }
+
+    func testHostIsIgnoredOutsideWebContent() {
+        let odd = FieldSnapshot(role: "AXTextField", inWebContent: false, host: "github.com", bundleID: "com.example.App")
+        XCTAssertEqual(SiteKey(snapshot: odd), .app("com.example.App"))
     }
 }

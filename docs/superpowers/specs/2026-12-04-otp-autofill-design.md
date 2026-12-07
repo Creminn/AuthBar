@@ -1,7 +1,7 @@
 # Autofill for 2FA code fields — design
 
 Date: 2026-12-04
-Status: awaiting approval
+Status: approved 2026-12-07; amended during implementation (see "Changes made while building")
 
 ## Intent
 
@@ -112,7 +112,7 @@ Suggestion, placed just under the focused field (above it when there is no room)
 
   +--------------------------------------------+
   | (shield) GitHub                 482 913 (17)|   <- AuthBar
-  |          erman@...   github.com   ^⌥A  [x] |
+  |          user@...    github.com   ^⌥A  [x] |
   +--------------------------------------------+
 ```
 
@@ -237,6 +237,37 @@ the Keychain item. Deleting an account removes it from the remembered picks.
   suggestion was for and does nothing otherwise. A pick from the account list opened
   on an undetected field has no such element to check, so it types into whatever has
   focus once the list closes. That is the point of that path.
+
+## Changes made while building
+
+Found by the security reviews during implementation, all tightening the anti-goals:
+
+- **A page with no provable site gets no site key.** A field inside web content whose page
+  has no host (`about:srcdoc`, `data:`, local files) is never treated as "the browser".
+  Neither is a field whose surroundings could not be read all the way up to the application
+  (nested too deep, or a read failed), nor anything else in a known browser (its address
+  bar, a window whose focus cannot be read). For such a field AuthBar offers only the
+  account list, remembers nothing and never types from the shortcut directly. Before this,
+  a page could hide its address and inherit accounts remembered for the browser.
+- **A guess is never offered unasked.** The suggestion names an account only on a host
+  where that account has been used before. An account whose name merely matches the site
+  (a guess) appears only in the account list, first and marked "ilk kullanım", after the
+  user opens the list. The matching rules above allowed a guess row in the suggestion;
+  that row would also have appeared on a look-alike address under another ending
+  (`github.ws`), which the anti-goal forbids. The cost is one extra step the first time an
+  account is used on a site.
+- **Clicks are ignored for half a second after the panel appears, changes or moves,** so a
+  page cannot time a focus change, or move its field, to put the suggestion under a click
+  already on its way, and the second half of a double-click cannot pick from the account
+  list the first half opened. Return in the account list and the shortcut are not delayed.
+- **After the account list, the code is typed only where the list was opened.** For a
+  detected field that is the same field; for anything else, the same app and the same
+  site. If focus went elsewhere, nothing is typed and AuthBar beeps.
+- **The app is signed with the hardened runtime** (`build.sh`), so other programs cannot
+  load their own code into AuthBar and borrow its Keychain and Accessibility access. The
+  camera gets an explicit entitlement because the hardened runtime requires one.
+- The suggestion panel is excluded from screenshots and screen sharing where macOS
+  honors that request.
 
 ## Decided by the builder, not the user
 

@@ -6,6 +6,10 @@ import ServiceManagement
 struct AuthBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    init() {
+        AutofillProbe.runIfRequested()
+    }
+
     var body: some Scene {
         Settings { EmptyView() }
     }
@@ -14,6 +18,7 @@ struct AuthBarApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static private(set) var shared: AppDelegate!
     let store = AccountStore()
+    private(set) var autofill: AutofillController!
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var importWindow: NSWindow?
@@ -29,7 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.action = #selector(togglePopover)
             button.target = self
         }
-        let host = NSHostingController(rootView: MenuContent().environmentObject(store))
+        autofill = AutofillController(store: store)
+        let host = NSHostingController(rootView: MenuContent().environmentObject(store).environmentObject(autofill))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         popover.behavior = .transient
@@ -75,6 +81,7 @@ private extension Color {
 
 struct MenuContent: View {
     @EnvironmentObject var store: AccountStore
+    @EnvironmentObject var autofill: AutofillController
     @State private var search = ""
     @State private var copiedID: UUID?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -141,8 +148,31 @@ struct MenuContent: View {
                 Button("Çık") { NSApp.terminate(nil) }
             }
             .padding(10)
+            autofillRow
         }
         .frame(width: 320)
+    }
+
+    private var autofillRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Toggle("Otomatik doldur", isOn: $autofill.isEnabled)
+                    .toggleStyle(.checkbox)
+                    .help("Bir doğrulama kodu alanına odaklanınca kodu alanın yanında önerir.")
+                Text("⌃⌥A").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            if autofill.needsPermission {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Otomatik doldurma için Erişilebilirlik izni gerekli.")
+                        .font(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Ayarları aç") { autofill.openAccessibilitySettings() }.controlSize(.small)
+                }
+            }
+        }
+        .padding(.horizontal, 10).padding(.bottom, 10)
     }
 
     private func header(_ title: String) -> some View {
